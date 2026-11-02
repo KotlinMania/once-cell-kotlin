@@ -4,22 +4,21 @@ import PackageDescription
 let package = Package(
     name: "SwiftTestHarness",
     platforms: [
-        .macOS("15.0"),
+        .macOS(.v15),
     ],
     dependencies: [
-        .package(name: "OnceCell", path: "../build/SPMPackage/macosArm64/Debug")
+        .package(name: "Template", path: "../build/SPMPackage/macosArm64/Debug")
     ],
     targets: [
         .testTarget(
             name: "SwiftTestHarnessTests",
             dependencies: [
-                .product(name: "OnceCellLibrary", package: "OnceCell")
+                .product(name: "TemplateLibrary", package: "Template")
             ],
             linkerSettings: [
                 .unsafeFlags([
                     "-L", "../build/swift-test",
-                    "-L", "../build/MergedLibraries/macos/Debug",
-                    "-lOnceCell",
+                    "-lTemplate",
                 ]),
             ]
         ),

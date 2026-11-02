@@ -48,7 +48,7 @@ style:
   UnusedPrivateProperty: { active: false }
   RedundantVisibilityModifier: { active: false }
   AbstractClassCanBeInterface: { active: false }
-  UseOrEmpty: { active: false }
+  AbstractClassCanBeConcreteClass: { active: false }
 
 complexity:
   active: true
@@ -86,10 +86,8 @@ naming:
   ConstructorParameterNaming: { active: false }
   FunctionParameterNaming: { active: false }
   MatchingDeclarationName: { active: false }
-  InvalidPackageDeclaration: { active: false }
   ObjectPropertyNaming: { active: false }
   MemberNameEqualsClassName: { active: false }
-  NoNameShadowing: { active: false }
 
 exceptions:
   active: true

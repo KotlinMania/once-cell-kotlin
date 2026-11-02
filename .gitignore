@@ -25,8 +25,6 @@ high_priority_ports.md
 NEXT_ACTIONS.md
 port_lint_proposed_changes.md
 ast_distance_*.txt
-deep_symbol_inventory.txt
-/ast_distance
 .cache/
 *.lock
 kotlin-js-store/*
@@ -37,7 +35,7 @@ kotlin-js-store/*
 tools/ast_distance/ast_distance
 tools/ast_distance/build/
 tools/ast_distance
-tools/ast_distance_bin
+tools/
 
 # JVM heap dumps
 *.hprof
@@ -72,3 +70,16 @@ DerivedData/
 *.xcuserstate
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/
+local.properties
+
+# npm install output; JS dependencies come from yarn via the Kotlin Gradle plugin
+node_modules/
+package-lock.json
+!native/node-ffi/package-lock.json
+
+# Java build helpers are source; buildSrc/build remains generated output.
+!buildSrc/
+!buildSrc/src/
+!buildSrc/src/**
+!buildSrc/build.gradle.kts
+!buildSrc/settings.gradle.kts
