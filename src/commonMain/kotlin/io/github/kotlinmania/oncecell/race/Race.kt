@@ -58,14 +58,14 @@ public class OnceNonZeroUsize private constructor(
     /**
      * Sets the contents of this cell to [value].
      *
-     * Returns `SetResult.Ok` if the cell was empty and `SetResult.Err` carrying
-     * [value] if it was full.
+     * Returns [SetResult.Ok] if the cell was empty and [SetResult.Err] carrying
+     * [Unit] if it was full.
      */
-    public fun set(value: ULong): SetResult<ULong> {
+    public fun set(value: ULong): SetResult<Unit> {
         require(value > 0uL) { "OnceNonZeroUsize value must be non-zero" }
         return when (compareExchange(value)) {
             is CompareExchangeResult.Success -> SetResult.Ok
-            is CompareExchangeResult.Failure -> SetResult.Err(value)
+            is CompareExchangeResult.Failure -> SetResult.Err(Unit)
         }
     }
 
@@ -169,13 +169,13 @@ public class OnceBool private constructor(
     /**
      * Sets the contents of this cell to [value].
      *
-     * Returns `SetResult.Ok` if the cell was empty and `SetResult.Err` carrying
-     * [value] if it was full.
+     * Returns [SetResult.Ok] if the cell was empty and [SetResult.Err] carrying
+     * [Unit] if it was full.
      */
-    public fun set(value: Boolean): SetResult<Boolean> =
+    public fun set(value: Boolean): SetResult<Unit> =
         when (inner.set(toUsize(value))) {
             is SetResult.Ok -> SetResult.Ok
-            is SetResult.Err -> SetResult.Err(value)
+            is SetResult.Err -> SetResult.Err(Unit)
         }
 
     /**
@@ -247,14 +247,14 @@ public class OnceRef<T : Any> private constructor(
     /**
      * Sets the contents of this cell to [value].
      *
-     * Returns `SetResult.Ok` if the cell was empty and `SetResult.Err` carrying
-     * [value] if it was full.
+     * Returns [SetResult.Ok] if the cell was empty and [SetResult.Err] carrying
+     * [Unit] if it was full.
      */
-    public fun set(value: T): SetResult<T> =
+    public fun set(value: T): SetResult<Unit> =
         if (compareExchange(value)) {
             SetResult.Ok
         } else {
-            SetResult.Err(value)
+            SetResult.Err(Unit)
         }
 
     /**
