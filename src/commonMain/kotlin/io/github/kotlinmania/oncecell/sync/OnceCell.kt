@@ -112,8 +112,15 @@ public open class OnceCell<T : Any> protected constructor(
      * Gets the contents of the cell, initializing it with [init] if the cell
      * was empty.
      *
+     * Many threads may call this concurrently with different initializing
+     * functions, but only one function will be executed.
+     *
      * If [init] throws, the exception is propagated and the cell remains
      * uninitialized.
+     *
+     * It is an error to reentrantly initialize the cell from [init]. The exact
+     * outcome is unspecified. The current implementation deadlocks, but this
+     * may change to a panic in the future.
      */
     public fun getOrInit(init: OnceCellInitializer<T>): T = getOrTryInit { Result.success(init()) }.getOrThrow()
 
@@ -121,6 +128,13 @@ public open class OnceCell<T : Any> protected constructor(
      * Gets the contents of the cell, initializing it with [init] if the cell
      * was empty. If the initializer fails, the error is returned and the cell
      * remains uninitialized.
+     *
+     * If [init] throws, the exception is propagated to the caller and the cell
+     * remains uninitialized.
+     *
+     * It is an error to reentrantly initialize the cell from [init]. The exact
+     * outcome is unspecified. The current implementation deadlocks, but this
+     * may change to a panic in the future.
      */
     internal fun getOrTryInit(init: OnceCellTryInitializer<T>): Result<T> {
         get()?.let { return Result.success(it) }
