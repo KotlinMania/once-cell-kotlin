@@ -1,21 +1,13 @@
-#if canImport(Testing)
 import Testing
-import Template
+import OnceCell
 
-@Suite("Template Swift Export Tests")
-struct TemplateExportTests {
-    @Test("Template swift module imported cleanly")
-    func testSwiftModuleLoads() throws {
-        #expect(Bool(true), "Template swift module imported cleanly")
+@Suite("OnceCell Concrete Initialization Tests")
+struct OnceCellInitializationTests {
+    @Test("A concrete cell retains its first initialized value")
+    func testConcreteCellKeepsInitialValue() throws {
+        let cell = unsync.IntOnceCell()
+        #expect(cell.getOrInit { 314 } == 314)
+        #expect(cell.getOrInit { 271 } == 314)
+        #expect(cell.get() == 314)
     }
 }
-#elseif canImport(XCTest)
-import XCTest
-import Template
-
-final class TemplateExportTests: XCTestCase {
-    func testSwiftModuleLoads() throws {
-        XCTAssertTrue(true, "Template swift module imported cleanly")
-    }
-}
-#endif
