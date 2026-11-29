@@ -1,4 +1,4 @@
-// port-lint: tests ../tests/it/race_once_box.rs
+// port-lint: tests tests/it/race_once_box.rs
 package io.github.kotlinmania.oncecell.race
 
 import kotlin.concurrent.atomics.AtomicInt
@@ -77,8 +77,10 @@ class RaceOnceBoxTest {
         val val1 = 92
         val val2 = 62
 
+        assertEquals("OnceBox(Uninit)", cell.toString())
         val r1 = cell.getOrInit { val1 }
         assertEquals(val1, r1)
+        assertEquals("OnceBox(92)", cell.toString())
 
         val r2 = cell.getOrInit { val2 }
         assertEquals(val1, r2)

@@ -1,4 +1,4 @@
-// port-lint: tests race.rs
+// port-lint: tests tests/it/race.rs
 package io.github.kotlinmania.oncecell.race
 
 import kotlin.concurrent.atomics.AtomicInt
@@ -14,6 +14,7 @@ class RaceTest {
         val cell = OnceNonZeroUsize.new()
         val `val` = 92uL
 
+        assertEquals("OnceNonZeroUsize(Uninit)", cell.toString())
         assertEquals(
             `val`,
             cell.getOrInit {
@@ -22,6 +23,7 @@ class RaceTest {
             },
         )
         assertEquals(1, cnt.load())
+        assertEquals("OnceNonZeroUsize(92)", cell.toString())
 
         assertEquals(
             `val`,
@@ -69,6 +71,7 @@ class RaceTest {
         val cnt = AtomicInt(0)
         val cell = OnceBool.new()
 
+        assertEquals("OnceBool(Uninit)", cell.toString())
         assertEquals(
             false,
             cell.getOrInit {
@@ -77,6 +80,7 @@ class RaceTest {
             },
         )
         assertEquals(1, cnt.load())
+        assertEquals("OnceBool(false)", cell.toString())
 
         assertEquals(
             false,
@@ -114,10 +118,12 @@ class RaceTest {
     fun onceRefSmokeTest() {
         val cell = OnceRef.new<String>()
         assertNull(cell.get())
+        assertEquals("OnceRef(Uninit)", cell.toString())
 
         val setRes = cell.set("hello")
         assertTrue(setRes.isOk)
         assertEquals("hello", cell.get())
+        assertEquals("OnceRef(hello)", cell.toString())
 
         val setRes2 = cell.set("world")
         assertTrue(setRes2.isErr)

@@ -1,25 +1,37 @@
 // port-lint: source imp_std.rs
-@file:OptIn(
-    kotlin.experimental.ExperimentalObjCRefinement::class,
-    kotlin.concurrent.atomics.ExperimentalAtomicApi::class,
-)
-
 package io.github.kotlinmania.oncecell.imp.std
 
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.AtomicReference
+import io.github.kotlinmania.rustlang.core.cell.Cell
+import io.github.kotlinmania.rustlang.core.cell.UnsafeCell
+import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
+import io.github.kotlinmania.rustlang.core.sync.atomic.AtomicBool
+import io.github.kotlinmania.rustlang.core.sync.atomic.Ordering
+import io.github.kotlinmania.rustlang.core.sync.atomic.compareExchange
+import io.github.kotlinmania.rustlang.core.sync.atomic.load
+import io.github.kotlinmania.rustlang.core.sync.atomic.new
+import io.github.kotlinmania.rustlang.core.sync.atomic.store
+import io.github.kotlinmania.rustlang.core.sync.atomic.swap
+import io.github.kotlinmania.rustlang.std.sys.sync.futex.Futex
+import io.github.kotlinmania.rustlang.std.sys.sync.futex.futexWait
+import io.github.kotlinmania.rustlang.std.sys.sync.futex.futexWakeAll
+import io.github.kotlinmania.rustlang.core.result.Result as RustResult
 
 internal enum class Void
 
-internal class Waiter
+internal const val INCOMPLETE: UInt = 0x0u
+internal const val RUNNING: UInt = 0x1u
+internal const val COMPLETE: UInt = 0x2u
+internal const val STATE_MASK: UInt = 0x3u
+private const val QUEUED: UInt = 0x4u
 
-internal const val INCOMPLETE: Int = 0x0
-internal const val RUNNING: Int = 0x1
-internal const val COMPLETE: Int = 0x2
-internal const val STATE_MASK: Int = 0x3
-
+/**
+ * Strict-provenance pointer address extraction helper.
+ */
 internal fun addr(ptr: Long): Long = ptr
 
+/**
+ * Strict-provenance pointer address replacement helper.
+ */
 internal fun withAddr(
     ptr: Long,
     addr: Long,
@@ -29,39 +41,88 @@ internal fun withAddr(
     return ptr + offset
 }
 
+/**
+ * Applies [f] to the address component of [ptr].
+ */
 internal fun mapAddr(
     ptr: Long,
     f: (Long) -> Long,
 ): Long = withAddr(ptr, f(addr(ptr)))
 
-internal class Guard(
-    internal val queue: AtomicInt,
-    internal var newQueue: Int,
+/**
+ * Representation of a node in the waiter queue while initialization is in the [RUNNING] state.
+ */
+internal class Waiter(
+    internal val thread: Cell<Long?> = Cell.new(null),
+    internal val signaled: AtomicBool = AtomicBool.new(false),
+    internal val next: Waiter? = null,
 ) {
+    internal fun markSignaled() {
+        signaled.store(true, Ordering.Release)
+    }
+}
+
+/**
+ * Drains and notifies the queue of waiters on drop.
+ */
+internal class Guard(
+    internal val queue: Futex,
+    internal var newQueue: UInt,
+) : AutoCloseable {
+    private var dropped: Boolean = false
+
+    override fun close() {
+        drop()
+    }
+
     public fun drop() {
-        val prevQueue = queue.exchange(newQueue)
-        val state = addr(prevQueue.toLong()).toInt() and STATE_MASK
+        if (dropped) {
+            return
+        }
+        dropped = true
+        val prevQueue = queue.swap(newQueue, Ordering.AcqRel)
+        val state = addr(prevQueue.toLong()).toUInt() and STATE_MASK
         check(state == RUNNING)
+        if ((prevQueue and QUEUED) != 0u) {
+            futexWakeAll(queue)
+        }
     }
 }
 
 internal fun wait(
-    queue: AtomicInt,
-    currQueue: Int,
+    queue: Futex,
+    currQueue: UInt,
 ) {
-    val currState = addr(currQueue.toLong()).toInt() and STATE_MASK
-    while ((addr(queue.load().toLong()).toInt() and STATE_MASK) == currState) {
-        // Spin until state changes from currState
+    val currState = addr(currQueue.toLong()).toUInt() and STATE_MASK
+    var observed = currQueue
+    val node = Waiter()
+    while (true) {
+        if ((addr(observed.toLong()).toUInt() and STATE_MASK) != currState) {
+            node.markSignaled()
+            return
+        }
+        val nextWord = mapAddr(observed.toLong()) { q -> q or QUEUED.toLong() }.toUInt()
+        if (observed != nextWord) {
+            when (val exchange = queue.compareExchange(observed, nextWord, Ordering.Release, Ordering.Relaxed)) {
+                is RustResult.Ok -> {}
+                is RustResult.Err -> {
+                    observed = exchange.value
+                    continue
+                }
+            }
+        }
+        futexWait(queue, nextWord, null)
+        observed = queue.load(Ordering.Acquire)
     }
 }
 
 internal fun initializeOrWait(
-    queue: AtomicInt,
+    queue: Futex,
     init: (() -> Boolean)?,
 ) {
-    var currQueue = queue.load()
+    var currQueue = queue.load(Ordering.Acquire)
     while (true) {
-        val currState = addr(currQueue.toLong()).toInt() and STATE_MASK
+        val currState = addr(currQueue.toLong()).toUInt() and STATE_MASK
         if (currState == COMPLETE) {
             return
         }
@@ -69,25 +130,24 @@ internal fun initializeOrWait(
             val nextQueue =
                 mapAddr(currQueue.toLong()) { q ->
                     (q and STATE_MASK.toLong().inv()) or RUNNING.toLong()
-                }.toInt()
-            val witness = queue.compareAndExchange(currQueue, nextQueue)
-            if (witness != currQueue) {
-                currQueue = witness
-                continue
+                }.toUInt()
+            when (val exchange = queue.compareExchange(currQueue, nextQueue, Ordering.Acquire, Ordering.Acquire)) {
+                is RustResult.Ok -> {}
+                is RustResult.Err -> {
+                    currQueue = exchange.value
+                    continue
+                }
             }
-            val guard = Guard(queue, INCOMPLETE)
-            try {
+            Guard(queue = queue, newQueue = INCOMPLETE).use { guard ->
                 if (init()) {
                     guard.newQueue = COMPLETE
                 }
-            } finally {
-                guard.drop()
             }
             return
         }
         if ((currState == INCOMPLETE && init == null) || currState == RUNNING) {
             wait(queue, currQueue)
-            currQueue = queue.load()
+            currQueue = queue.load(Ordering.Acquire)
         } else {
             check(false)
         }
@@ -97,22 +157,29 @@ internal fun initializeOrWait(
 internal class OnceCell<T : Any> private constructor(
     initial: T?,
 ) {
-    private val queue: AtomicInt = AtomicInt(if (initial == null) INCOMPLETE else COMPLETE)
-    private val value: AtomicReference<T?> = AtomicReference(initial)
+    private val queue: Futex = Futex.new(if (initial == null) INCOMPLETE else COMPLETE)
+    private val value: UnsafeCell<T?> = UnsafeCell.new(initial)
 
     public constructor() : this(null)
 
-    public fun isInitialized(): Boolean = queue.load() == COMPLETE
+    /**
+     * Synchronizes with store to value via Release / Acquire.
+     */
+    public fun isInitialized(): Boolean = queue.load(Ordering.Acquire) == COMPLETE
 
+    /**
+     * Synchronizes with store to value via atomic state transitions; writes
+     * value at most once because [COMPLETE] never transitions back to [INCOMPLETE].
+     */
     public fun initialize(f: () -> Result<T>): Result<Unit> {
         var fOpt: (() -> Result<T>)? = f
         var res: Result<Unit> = Result.success(Unit)
         initializeOrWait(queue) {
-            val initFn = fOpt!!
+            val initFn = checkNotNull(fOpt)
             fOpt = null
             initFn().fold(
                 onSuccess = { newValue ->
-                    value.store(newValue)
+                    value.value = newValue
                     true
                 },
                 onFailure = { err ->
@@ -124,60 +191,50 @@ internal class OnceCell<T : Any> private constructor(
         return res
     }
 
-    public fun initializeOrWait(f: () -> Result<T>): Result<Unit> = initialize(f)
-
     public fun init(f: () -> T) {
         initialize { Result.success(f()) }
     }
 
-    public fun get(): T? = if (isInitialized()) value.load() else null
+    public fun get(): T? = if (isInitialized()) getUnchecked() else null
 
+    /**
+     * Gets the reference to the underlying value without checking if the cell
+     * is initialized.
+     */
     public fun getUnchecked(): T {
         check(isInitialized())
-        return value.load()!!
+        return checkNotNull(value.asRefUnchecked())
     }
 
-    public fun getMut(): T? = if (isInitialized()) value.load() else null
+    /**
+     * Gets the mutable reference to the underlying value, or `null` if empty.
+     */
+    public fun getMut(): T? = if (isInitialized()) value.asMutUnchecked() else null
 
-    public fun intoInner(): T? = if (isInitialized()) value.exchange(null) else null
+    /**
+     * Consumes this [OnceCell], returning the wrapped value or `null` if empty.
+     */
+    public fun intoInner(): T? {
+        if (!isInitialized()) {
+            return null
+        }
+        return value.intoInner()
+    }
 
     @kotlin.jvm.JvmName("awaitCompletion")
     public fun wait() {
         initializeOrWait(queue, null)
     }
 
-    public fun drop() {}
-
     public fun fmt(): String = toString()
 
-    public fun clone(): OnceCell<T> {
-        val current = get()
-        return if (current == null) new() else withValue(current)
-    }
-
-    public fun cloneFrom(source: OnceCell<T>) {
-        val src = source.get()
-        if (src != null) {
-            value.store(src)
-            queue.store(COMPLETE)
+    override fun toString(): String =
+        buildString {
+            DebugStruct(this, "OnceCell")
+                .field("queue", queue.load(Ordering.Relaxed))
+                .field("value", get())
+                .finish()
         }
-    }
-
-    public fun addr(): Long = addr(queue.load().toLong())
-
-    public fun withAddr(addr: Long): Long = withAddr(this.addr(), addr)
-
-    public fun mapAddr(f: (Long) -> Long): Long = mapAddr(addr(), f)
-
-    public fun smokeOnce() {}
-
-    public fun stampedeOnce() {}
-
-    public fun poisonBad() {}
-
-    public fun waitForForceToFinish() {}
-
-    public fun testSize() {}
 
     public companion object {
         public fun <T : Any> new(): OnceCell<T> = OnceCell()

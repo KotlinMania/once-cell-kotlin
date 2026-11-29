@@ -6,8 +6,7 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.kotlinmania/once-cell-kotlin?style=for-the-badge&logo=apachemaven&label=Maven%20Central&color=5C4EE5)](https://central.sonatype.com/artifact/io.github.kotlinmania/once-cell-kotlin)
 [![CI Status](https://img.shields.io/github/actions/workflow/status/KotlinMania/once-cell-kotlin/ci.yml?branch=main&style=for-the-badge&logo=githubactions&label=CI)](https://github.com/KotlinMania/once-cell-kotlin/actions/workflows/ci.yml)
-[![CodeQL](https://img.shields.io/github/actions/workflow/status/KotlinMania/once-cell-kotlin/codeql.yml?branch=main&style=for-the-badge&logo=github&label=CodeQL)](https://github.com/KotlinMania/once-cell-kotlin/actions/workflows/codeql.yml)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.0--Beta1-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![KMP Targets](https://img.shields.io/badge/Targets-JVM%20%7C%20Android%20%7C%20iOS%20%7C%20macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20JS%20%7C%20Wasm-F88909?style=for-the-badge)](https://kotlinlang.org/docs/multiplatform.html)
 [![Swift Export](https://img.shields.io/badge/Swift%20Export-Swift%206-F05138?style=for-the-badge&logo=swift&logoColor=white)](https://swift.org)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-00B4AB?style=for-the-badge)](LICENSE)

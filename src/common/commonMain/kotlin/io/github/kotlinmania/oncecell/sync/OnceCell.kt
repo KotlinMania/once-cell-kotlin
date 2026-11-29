@@ -1,6 +1,8 @@
 package io.github.kotlinmania.oncecell.sync
 
-import io.github.kotlinmania.oncecell.imp.std.OnceCell as Imp
+import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
+import io.github.kotlinmania.rustlang.core.result.Result as RustResult
+import io.github.kotlinmania.rustlang.std.sync.oncelock.OnceLock as StdOnceLock
 
 public enum class Void
 
@@ -24,18 +26,18 @@ internal fun interface OnceCellTryInitializer<out T : Any> {
  * A thread-safe cell that can be written to only once.
  *
  * `OnceCell` provides direct references to its contents without RAII guards.
- * Reading an initialized value establishes the Kotlin atomic happens-before
+ * Reading an initialized value establishes the atomic happens-before
  * relationship with the write that installed it.
  */
 // generic by design: arbitrary type container
 public open class OnceCell<T : Any> protected constructor(
     initial: T?,
 ) {
-    private var inner: Imp<T> =
+    private var inner: StdOnceLock<T> =
         if (initial == null) {
-            Imp.new()
+            StdOnceLock.new()
         } else {
-            Imp.withValue(initial)
+            StdOnceLock.from(initial)
         }
 
     public constructor() : this(null)
@@ -46,23 +48,12 @@ public open class OnceCell<T : Any> protected constructor(
      * Returns `null` if the cell is empty or being initialized. This method
      * never blocks.
      */
-    public fun get(): T? =
-        if (inner.isInitialized()) {
-            getUnchecked()
-        } else {
-            null
-        }
+    public fun get(): T? = inner.get()
 
     /**
      * Gets the reference to the underlying value, blocking until it is set.
      */
-    public fun wait(): T {
-        if (!inner.isInitialized()) {
-            inner.wait()
-        }
-        check(inner.isInitialized())
-        return getUnchecked()
-    }
+    public fun wait(): T = inner.wait()
 
     /**
      * Gets the mutable reference to the underlying value if present.
@@ -84,29 +75,19 @@ public open class OnceCell<T : Any> protected constructor(
      * [newValue] if it was already full.
      */
     public fun set(newValue: T): SetResult<T> =
-        when (val result = tryInsert(newValue)) {
-            is TryInsertResult.Inserted -> SetResult.Ok
-            is TryInsertResult.Existing -> SetResult.Err(result.value)
+        when (val result = inner.set(newValue)) {
+            is RustResult.Ok -> SetResult.Ok
+            is RustResult.Err -> SetResult.Err(result.value)
         }
 
     /**
      * Like [set], but also returns the final cell value.
      */
-    public fun tryInsert(newValue: T): TryInsertResult<T> {
-        var candidate: T? = newValue
-        val res =
-            getOrInit {
-                val taken = candidate!!
-                candidate = null
-                taken
-            }
-        val leftover = candidate
-        return if (leftover == null) {
-            TryInsertResult.Inserted(res)
-        } else {
-            TryInsertResult.Existing(res, leftover)
+    public fun tryInsert(newValue: T): TryInsertResult<T> =
+        when (val result = inner.tryInsert(newValue)) {
+            is RustResult.Ok -> TryInsertResult.Inserted(result.value)
+            is RustResult.Err -> TryInsertResult.Existing(result.value.current, result.value.value)
         }
-    }
 
     /**
      * Gets the contents of the cell, initializing it with [init] if the cell
@@ -122,7 +103,10 @@ public open class OnceCell<T : Any> protected constructor(
      * outcome is unspecified. The current implementation deadlocks, but this
      * may change to a panic in the future.
      */
-    public fun getOrInit(init: OnceCellInitializer<T>): T = getOrTryInit { Result.success(init()) }.getOrThrow()
+    public fun getOrInit(init: OnceCellInitializer<T>): T = inner.getOrInit { init() }
+
+    @Deprecated("Binary compatibility bridge for 0.1.1 Function0 callers", level = DeprecationLevel.HIDDEN)
+    public fun getOrInit(init: () -> T): T = getOrInit(OnceCellInitializer { init() })
 
     /**
      * Gets the contents of the cell, initializing it with [init] if the cell
@@ -137,11 +121,22 @@ public open class OnceCell<T : Any> protected constructor(
      * may change to a panic in the future.
      */
     internal fun getOrTryInit(init: OnceCellTryInitializer<T>): Result<T> {
-        get()?.let { return Result.success(it) }
-        inner.initialize { init() }.onFailure { return Result.failure(it) }
-        check(inner.isInitialized())
-        return Result.success(getUnchecked())
+        val outcome =
+            inner.getOrTryInit {
+                init().fold(
+                    onSuccess = { RustResult.Ok(it) },
+                    onFailure = { RustResult.Err(it) },
+                )
+            }
+        return when (outcome) {
+            is RustResult.Ok -> Result.success(outcome.value)
+            is RustResult.Err -> Result.failure(outcome.value)
+        }
     }
+
+    @Deprecated("Binary compatibility bridge for 0.1.1 Function0 callers", level = DeprecationLevel.HIDDEN)
+    public fun getOrTryInit(init: () -> Result<T>): Result<T> =
+        getOrTryInit(OnceCellTryInitializer { init() })
 
     /**
      * Takes the value out of this [OnceCell], moving it back to an
@@ -150,18 +145,14 @@ public open class OnceCell<T : Any> protected constructor(
      * Has no effect and returns `null` if the [OnceCell] has not been
      * initialized.
      */
-    public fun take(): T? {
-        val previous = inner
-        inner = Imp.new()
-        return previous.intoInner()
-    }
+    public fun take(): T? = inner.take()
 
     /**
      * Returns the initialized value, or `null` if the cell is empty.
      */
     public fun intoInner(): T? = inner.intoInner()
 
-    public fun isInitialized(): Boolean = inner.isInitialized()
+    public fun isInitialized(): Boolean = inner.initialized()
 
     public fun copy(): OnceCell<T> {
         val current = get()
@@ -172,19 +163,21 @@ public open class OnceCell<T : Any> protected constructor(
         }
     }
 
+    internal fun fmtTo(out: StringBuilder) {
+        val current = get()
+        if (current == null) {
+            out.append("OnceCell(Uninit)")
+        } else {
+            DebugTuple(out, "OnceCell").field(current).finish()
+        }
+    }
+
     override fun equals(other: Any?): Boolean =
         other is OnceCell<*> && get() == other.get()
 
     override fun hashCode(): Int = get()?.hashCode() ?: 0
 
-    override fun toString(): String {
-        val current = get()
-        return if (current == null) {
-            "OnceCell(Uninit)"
-        } else {
-            "OnceCell($current)"
-        }
-    }
+    override fun toString(): String = buildString { fmtTo(this) }
 
     public fun clone(): OnceCell<T> = copy()
 
@@ -192,9 +185,9 @@ public open class OnceCell<T : Any> protected constructor(
         val src = source.get()
         inner =
             if (src == null) {
-                Imp.new()
+                StdOnceLock.new()
             } else {
-                Imp.withValue(src)
+                StdOnceLock.from(src)
             }
     }
 

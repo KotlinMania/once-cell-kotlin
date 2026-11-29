@@ -1,14 +1,14 @@
 // port-lint: source race.rs
-@file:OptIn(
-    kotlin.experimental.ExperimentalObjCRefinement::class,
-    kotlin.concurrent.atomics.ExperimentalAtomicApi::class,
-    kotlin.ExperimentalUnsignedTypes::class,
-)
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
 
 package io.github.kotlinmania.oncecell.race
 
-import kotlin.concurrent.atomics.AtomicLong
+import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
+import io.github.kotlinmania.rustlang.core.sync.atomic.AtomicU64
+import io.github.kotlinmania.rustlang.core.sync.atomic.Ordering
+import io.github.kotlinmania.rustlang.core.sync.atomic.compareExchange
 import kotlin.concurrent.atomics.AtomicReference
+import io.github.kotlinmania.rustlang.core.result.Result as RustResult
 
 /**
  * Initializer callback for race cells.
@@ -37,7 +37,7 @@ public enum class Void
 public class OnceNonZeroUsize private constructor(
     initial: ULong?,
 ) {
-    private val inner: AtomicLong = AtomicLong(initial?.toLong() ?: 0L)
+    private val inner: AtomicU64 = AtomicU64.new(initial ?: 0uL)
 
     public constructor() : this(null)
 
@@ -45,15 +45,14 @@ public class OnceNonZeroUsize private constructor(
      * Gets the underlying value.
      */
     public fun get(): ULong? {
-        val v = inner.load()
-        return if (v == 0L) null else v.toULong()
+        val v = inner.load(Ordering.Acquire)
+        return if (v == 0uL) null else v
     }
 
     /**
-     * Get the reference to the underlying value, without checking if the cell
-     * is initialized.
+     * Gets the underlying value without checking if the cell is initialized.
      */
-    public fun getUnchecked(): ULong = inner.load().toULong()
+    public fun getUnchecked(): ULong = inner.load(Ordering.Relaxed)
 
     /**
      * Sets the contents of this cell to [value].
@@ -64,8 +63,8 @@ public class OnceNonZeroUsize private constructor(
     public fun set(value: ULong): SetResult<Unit> {
         require(value > 0uL) { "OnceNonZeroUsize value must be non-zero" }
         return when (compareExchange(value)) {
-            is CompareExchangeResult.Success -> SetResult.Ok
-            is CompareExchangeResult.Failure -> SetResult.Err(Unit)
+            is RustResult.Ok -> SetResult.Ok
+            is RustResult.Err -> SetResult.Err(Unit)
         }
     }
 
@@ -73,9 +72,9 @@ public class OnceNonZeroUsize private constructor(
      * Gets the contents of the cell, initializing it with [f] if the cell was
      * empty.
      *
-     * If several threads concurrently run `getOrInit`, more than one `f` can
+     * If several threads concurrently run [getOrInit], more than one [f] can
      * be called. However, all threads will return the same value, produced by
-     * some `f`.
+     * some [f].
      */
     public fun getOrInit(f: () -> ULong): ULong =
         getOrTryInit { Result.success(f()) }.getOrThrow()
@@ -85,9 +84,9 @@ public class OnceNonZeroUsize private constructor(
      * the cell was empty. If the cell was empty and [f] failed, an
      * error is returned.
      *
-     * If several threads concurrently run `getOrInit`, more than one `f` can
+     * If several threads concurrently run [getOrInit], more than one [f] can
      * be called. However, all threads will return the same value, produced by
-     * some `f`.
+     * some [f].
      */
     internal fun getOrTryInit(f: RaceTryInitializer<ULong>): Result<ULong> {
         val existing = get()
@@ -104,22 +103,25 @@ public class OnceNonZeroUsize private constructor(
         require(nz > 0uL) { "OnceNonZeroUsize value must be non-zero" }
         var resultVal = nz
         val exchange = compareExchange(nz)
-        if (exchange is CompareExchangeResult.Failure) {
-            resultVal = exchange.old.toULong()
+        if (exchange is RustResult.Err) {
+            resultVal = exchange.value
         }
         return Result.success(resultVal)
     }
 
-    private fun compareExchange(valParam: ULong): CompareExchangeResult {
-        val raw = valParam.toLong()
-        return if (inner.compareAndSet(0L, raw)) {
-            CompareExchangeResult.Success
-        } else {
-            CompareExchangeResult.Failure(inner.load())
-        }
-    }
+    private fun compareExchange(valParam: ULong): RustResult<ULong, ULong> =
+        inner.compareExchange(0uL, valParam, Ordering.Release, Ordering.Acquire)
 
     public fun asConstPtr(): ULong? = get()
+
+    internal fun fmtTo(out: StringBuilder) {
+        val current = get()
+        if (current == null) {
+            out.append("OnceNonZeroUsize(Uninit)")
+        } else {
+            DebugTuple(out, "OnceNonZeroUsize").field(current).finish()
+        }
+    }
 
     public fun fmt(): String = toString()
 
@@ -130,10 +132,7 @@ public class OnceNonZeroUsize private constructor(
 
     override fun hashCode(): Int = get()?.hashCode() ?: 0
 
-    override fun toString(): String {
-        val current = get()
-        return if (current == null) "OnceNonZeroUsize(Uninit)" else "OnceNonZeroUsize($current)"
-    }
+    override fun toString(): String = buildString { fmtTo(this) }
 
     public companion object {
         /**
@@ -182,9 +181,9 @@ public class OnceBool private constructor(
      * Gets the contents of the cell, initializing it with [f] if the cell was
      * empty.
      *
-     * If several threads concurrently run `getOrInit`, more than one `f` can
+     * If several threads concurrently run [getOrInit], more than one [f] can
      * be called. However, all threads will return the same value, produced by
-     * some `f`.
+     * some [f].
      */
     public fun getOrInit(f: () -> Boolean): Boolean =
         fromUsize(inner.getOrInit { toUsize(f()) })
@@ -194,12 +193,21 @@ public class OnceBool private constructor(
      * the cell was empty. If the cell was empty and [f] failed, an
      * error is returned.
      *
-     * If several threads concurrently run `getOrInit`, more than one `f` can
+     * If several threads concurrently run [getOrInit], more than one [f] can
      * be called. However, all threads will return the same value, produced by
-     * some `f`.
+     * some [f].
      */
     internal fun getOrTryInit(f: RaceTryInitializer<Boolean>): Result<Boolean> =
         inner.getOrTryInit { f().map { toUsize(it) } }.map { fromUsize(it) }
+
+    internal fun fmtTo(out: StringBuilder) {
+        val current = get()
+        if (current == null) {
+            out.append("OnceBool(Uninit)")
+        } else {
+            DebugTuple(out, "OnceBool").field(current).finish()
+        }
+    }
 
     public fun fmt(): String = toString()
 
@@ -210,10 +218,7 @@ public class OnceBool private constructor(
 
     override fun hashCode(): Int = get()?.hashCode() ?: 0
 
-    override fun toString(): String {
-        val current = get()
-        return if (current == null) "OnceBool(Uninit)" else "OnceBool($current)"
-    }
+    override fun toString(): String = buildString { fmtTo(this) }
 
     public companion object {
         /**
@@ -261,9 +266,9 @@ public class OnceRef<T : Any> private constructor(
      * Gets the contents of the cell, initializing it with [f] if the cell was
      * empty.
      *
-     * If several threads concurrently run `getOrInit`, more than one `f` can
+     * If several threads concurrently run [getOrInit], more than one [f] can
      * be called. However, all threads will return the same value, produced by
-     * some `f`.
+     * some [f].
      */
     public fun getOrInit(f: RaceInitializer<T>): T =
         getOrTryInit { Result.success(f()) }.getOrThrow()
@@ -273,9 +278,9 @@ public class OnceRef<T : Any> private constructor(
      * the cell was empty. If the cell was empty and [f] failed, an
      * error is returned.
      *
-     * If several threads concurrently run `getOrInit`, more than one `f` can
+     * If several threads concurrently run [getOrInit], more than one [f] can
      * be called. However, all threads will return the same value, produced by
-     * some `f`.
+     * some [f].
      */
     internal fun getOrTryInit(f: RaceTryInitializer<T>): Result<T> {
         val existing = get()
@@ -290,13 +295,22 @@ public class OnceRef<T : Any> private constructor(
         if (produced.isFailure) return produced
         val value = produced.getOrThrow()
         if (!compareExchange(value)) {
-            return Result.success(inner.load()!!)
+            return Result.success(checkNotNull(inner.load()))
         }
         return Result.success(value)
     }
 
     private fun compareExchange(value: T): Boolean =
         inner.compareAndSet(null, value)
+
+    internal fun fmtTo(out: StringBuilder) {
+        val current = get()
+        if (current == null) {
+            out.append("OnceRef(Uninit)")
+        } else {
+            DebugTuple(out, "OnceRef").field(current).finish()
+        }
+    }
 
     public fun fmt(): String = toString()
 
@@ -307,10 +321,7 @@ public class OnceRef<T : Any> private constructor(
 
     override fun hashCode(): Int = get()?.hashCode() ?: 0
 
-    override fun toString(): String {
-        val current = get()
-        return if (current == null) "OnceRef(Uninit)" else "OnceRef($current)"
-    }
+    override fun toString(): String = buildString { fmtTo(this) }
 
     public companion object {
         /**
@@ -342,7 +353,7 @@ public class OnceBox<T : Any> private constructor(
     /**
      * Sets the contents of this cell to [value].
      *
-     * Returns `SetResult.Ok` if the cell was empty and `SetResult.Err` carrying
+     * Returns [SetResult.Ok] if the cell was empty and [SetResult.Err] carrying
      * [value] if it was full.
      */
     public fun set(value: T): SetResult<T> =
@@ -356,9 +367,9 @@ public class OnceBox<T : Any> private constructor(
      * Gets the contents of the cell, initializing it with [f] if the cell was
      * empty.
      *
-     * If several threads concurrently run `getOrInit`, more than one `f` can
+     * If several threads concurrently run [getOrInit], more than one [f] can
      * be called. However, all threads will return the same value, produced by
-     * some `f`.
+     * some [f].
      */
     public fun getOrInit(f: RaceInitializer<T>): T =
         getOrTryInit { Result.success(f()) }.getOrThrow()
@@ -368,9 +379,9 @@ public class OnceBox<T : Any> private constructor(
      * the cell was empty. If the cell was empty and [f] failed, an
      * error is returned.
      *
-     * If several threads concurrently run `getOrInit`, more than one `f` can
+     * If several threads concurrently run [getOrInit], more than one [f] can
      * be called. However, all threads will return the same value, produced by
-     * some `f`.
+     * some [f].
      */
     internal fun getOrTryInit(f: RaceTryInitializer<T>): Result<T> {
         val existing = get()
@@ -385,7 +396,7 @@ public class OnceBox<T : Any> private constructor(
         if (produced.isFailure) return produced
         val value = produced.getOrThrow()
         if (!inner.compareAndSet(null, value)) {
-            return Result.success(inner.load()!!)
+            return Result.success(checkNotNull(inner.load()))
         }
         return Result.success(value)
     }
@@ -397,6 +408,15 @@ public class OnceBox<T : Any> private constructor(
 
     public fun clone(): OnceBox<T> = copy()
 
+    internal fun fmtTo(out: StringBuilder) {
+        val current = get()
+        if (current == null) {
+            out.append("OnceBox(Uninit)")
+        } else {
+            DebugTuple(out, "OnceBox").field(current).finish()
+        }
+    }
+
     public fun fmt(): String = toString()
 
     public fun drop() {}
@@ -406,10 +426,7 @@ public class OnceBox<T : Any> private constructor(
 
     override fun hashCode(): Int = get()?.hashCode() ?: 0
 
-    override fun toString(): String {
-        val current = get()
-        return if (current == null) "OnceBox(Uninit)" else "OnceBox($current)"
-    }
+    override fun toString(): String = buildString { fmtTo(this) }
 
     public companion object {
         /**
@@ -427,7 +444,6 @@ public class OnceBox<T : Any> private constructor(
 }
 
 internal fun dummy() {}
-
 public sealed class SetResult<out T : Any> {
     public abstract val isOk: Boolean
     public val isErr: Boolean get() = !isOk
@@ -443,12 +459,4 @@ public sealed class SetResult<out T : Any> {
         override val isOk: Boolean get() = false
         override val error: T get() = value
     }
-}
-
-private sealed class CompareExchangeResult {
-    data object Success : CompareExchangeResult()
-
-    data class Failure(
-        val old: Long,
-    ) : CompareExchangeResult()
 }

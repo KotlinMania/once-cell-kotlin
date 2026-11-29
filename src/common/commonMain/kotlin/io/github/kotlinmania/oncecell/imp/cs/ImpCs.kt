@@ -1,42 +1,52 @@
 // port-lint: source imp_cs.rs
-@file:OptIn(
-    kotlin.experimental.ExperimentalObjCRefinement::class,
-    kotlin.concurrent.atomics.ExperimentalAtomicApi::class,
-)
-
 package io.github.kotlinmania.oncecell.imp.cs
 
-import kotlin.concurrent.atomics.AtomicBoolean
+import io.github.kotlinmania.rustlang.core.sync.atomic.AtomicBool
+import io.github.kotlinmania.rustlang.core.sync.atomic.Ordering
+import io.github.kotlinmania.rustlang.core.sync.atomic.load
+import io.github.kotlinmania.rustlang.core.sync.atomic.new
+import io.github.kotlinmania.rustlang.core.sync.atomic.store
+import io.github.kotlinmania.rustlang.std.sync.nonpoison.mutex.Mutex
 import io.github.kotlinmania.oncecell.unsync.OnceCell as UnsyncOnceCell
 
 internal class OnceCell<T : Any> private constructor(
     initial: T?,
 ) {
-    private val initialized: AtomicBoolean = AtomicBoolean(initial != null)
-    private val value: UnsyncOnceCell<T> =
-        if (initial == null) {
-            UnsyncOnceCell.new()
-        } else {
-            UnsyncOnceCell.withValue(initial)
-        }
+    private val initialized: AtomicBool = AtomicBool.new(initial != null)
+    private val value: Mutex<UnsyncOnceCell<T>> =
+        Mutex.new(
+            if (initial == null) {
+                UnsyncOnceCell.new()
+            } else {
+                UnsyncOnceCell.withValue(initial)
+            },
+        )
 
     public constructor() : this(null)
 
-    public fun isInitialized(): Boolean = initialized.load()
+    public fun isInitialized(): Boolean = initialized.load(Ordering.Acquire)
 
     public fun initialize(f: () -> Result<T>): Result<Unit> =
-        value.getOrTryInit { f() }.map {
-            initialized.store(true)
+        value.lock().use { guard ->
+            guard.value.getOrTryInit { f() }.map {
+                initialized.store(true, Ordering.Release)
+            }
         }
 
+    /**
+     * Gets the reference to the underlying value without checking if the cell
+     * is initialized.
+     */
     public fun getUnchecked(): T {
         check(isInitialized())
-        return value.get()!!
+        return value.lock().use { guard ->
+            checkNotNull(guard.value.get())
+        }
     }
 
-    public fun getMut(): T? = value.getMut()
+    public fun getMut(): T? = value.getMut().get().getMut()
 
-    public fun intoInner(): T? = value.intoInner()
+    public fun intoInner(): T? = value.intoInner().intoInner()
 
     public companion object {
         public fun <T : Any> new(): OnceCell<T> = OnceCell()

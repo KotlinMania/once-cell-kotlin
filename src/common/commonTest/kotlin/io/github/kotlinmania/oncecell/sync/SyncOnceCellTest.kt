@@ -1,4 +1,4 @@
-// port-lint: tests ../tests/it/sync_once_cell.rs
+// port-lint: tests tests/it/sync_once_cell.rs
 package io.github.kotlinmania.oncecell.sync
 
 import kotlin.concurrent.atomics.AtomicInt
@@ -37,8 +37,9 @@ class SyncOnceCellTest {
         val c = OnceCell.new<IntArray>()
         assertNull(c.getMut())
         assertTrue(c.set(intArrayOf(90)).isOk)
-        c.getMut()!![0] += 2
-        assertEquals(92, c.getMut()!![0])
+        val mutRef = checkNotNull(c.getMut())
+        mutRef[0] += 2
+        assertEquals(92, checkNotNull(c.getMut())[0])
     }
 
     @Test
@@ -48,7 +49,7 @@ class SyncOnceCellTest {
         assertEquals(92, c.getUnchecked())
     }
 
-    // once_cell_drop: relies on deterministic Rust RAII Drop when scope exits — Kotlin GC has no deterministic destructor on scope exit.
+    // onceCellDrop relies on deterministic RAII Drop on scope exit, which managed KMP GC does not perform synchronously.
     @Test
     fun onceCellDropEmpty() {
         val x = OnceCell.new<String>()
@@ -56,7 +57,7 @@ class SyncOnceCellTest {
     }
 
     @Test
-    fun cloneTest() {
+    fun clone() {
         val s = OnceCell.new<String>()
         val c1 = s.clone()
         assertNull(c1.get())
@@ -94,7 +95,8 @@ class SyncOnceCellTest {
     }
 
     @Test
-    fun waitTest() {
+    @kotlin.jvm.JvmName("waitCellTest")
+    fun wait() {
         val cell = OnceCell.new<String>()
         assertTrue(cell.set("hello").isOk)
         val greeting = cell.wait()
@@ -120,7 +122,7 @@ class SyncOnceCellTest {
     }
 
     @Test
-    fun partialEqImpl() {
+    fun partialeqImpl() {
         assertEquals(OnceCell.from("value"), OnceCell.from("value"))
         assertNotEquals(OnceCell.from("foo"), OnceCell.from("bar"))
 
@@ -145,7 +147,7 @@ class SyncOnceCellTest {
         assertEquals("OnceCell([hello, world])", cell.toString())
     }
 
-    // reentrant_init (std): spawns external compiled cargo example binary `reentrant_init_deadlocks` to observe OS process hang — not applicable to KMP unit tests.
+    // reentrantInit in std spawns an external child process to observe deadlock, which does not apply to portable KMP unit tests.
 
     @Test
     fun evalOnceMacro() {

@@ -1,4 +1,4 @@
-// port-lint: tests ../tests/it/unsync_once_cell.rs
+// port-lint: tests tests/it/unsync_once_cell.rs
 package io.github.kotlinmania.oncecell.unsync
 
 import kotlin.test.Test
@@ -32,17 +32,17 @@ class UnsyncOnceCellTest {
         val c = OnceCell.new<Int>()
         assertNull(c.getMut())
         c.set(90)
-        // The Rust test mutates through &mut; in Kotlin the value is replaced via take/set.
         val current = c.getMut()!!
         c.take()
         c.set(current + 2)
         assertEquals(92, c.getMut())
     }
 
+    // onceCellDrop relies on deterministic RAII Drop on scope exit, which managed KMP GC does not perform synchronously.
     @Test
     fun onceCellDropEmpty() {
-        // Constructing and dropping an empty cell should not throw.
-        OnceCell.new<String>()
+        val empty = OnceCell.new<String>()
+        assertNull(empty.intoInner())
     }
 
     @Test
@@ -61,8 +61,6 @@ class UnsyncOnceCellTest {
         val cell = OnceCell.new<String>()
         assertNull(cell.get())
 
-        // Mirror Rust's `catch_unwind`: when the initializer panics, the panic
-        // is propagated to the caller, and the cell remains uninitialized.
         val thrown = runCatching { cell.getOrTryInit { error("boom!") } }
         assertTrue(thrown.isFailure)
         assertNull(cell.get())
@@ -104,22 +102,39 @@ class UnsyncOnceCellTest {
         val cell = OnceCell.new<List<String>>()
         assertEquals("OnceCell(Uninit)", cell.toString())
         cell.set(listOf("hello", "world"))
-        // The Kotlin representation differs from Rust's `{:#?}` pretty-printed
-        // output; the test verifies the value appears within OnceCell(...).
-        assertTrue(cell.toString().startsWith("OnceCell("))
-        assertTrue(cell.toString().contains("hello"))
-        assertTrue(cell.toString().contains("world"))
+        assertEquals("OnceCell([hello, world])", cell.toString())
     }
 
     @Test
     fun reentrantInit() {
         val x = OnceCell.new<Int>()
-        assertFailsWith<IllegalStateException> {
-            x.getOrInit {
-                x.getOrInit { 92 }
-                62
+        val ex =
+            assertFailsWith<IllegalStateException> {
+                x.getOrInit {
+                    x.getOrInit { 92 }
+                    62
+                }
             }
+        assertTrue(ex.message?.contains("reentrant init") == true)
+    }
+
+    @Test
+    fun aliasingInGet() {
+        val x = OnceCell.new<Int>()
+        assertTrue(x.set(42).isOk)
+        val atX = x.get()!!
+        assertTrue(x.set(27).isErr)
+        assertEquals(42, atX)
+    }
+
+    @Test
+    fun arrrrrrrrrrrrrrrrrrrrrr() {
+        val cell = OnceCell.new<String>()
+        run {
+            val s = ""
+            assertTrue(cell.set(s).isOk)
         }
+        assertEquals("", cell.get())
     }
 
     @Test
