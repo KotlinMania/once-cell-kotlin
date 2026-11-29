@@ -1,5 +1,6 @@
 package io.github.kotlinmania.oncecell.unsync
 
+import io.github.kotlinmania.rustlang.core.cell.Cell
 import io.github.kotlinmania.rustlang.core.cell.lazy.State
 import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
 import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
@@ -30,13 +31,12 @@ public fun interface LazyInitializer<out T : Any> {
 public class Lazy<T : Any> private constructor(
     init: LazyInitializer<T>,
 ) {
-    private var initializerSlot: LazyInitializer<T>? = init
+    private val initializerSlot: Cell<LazyInitializer<T>?> = Cell.new(init)
     private val inner: CoreLazyCell<T, () -> T> =
         CoreLazyCell.new {
             val fn =
-                initializerSlot
+                initializerSlot.take { null }
                     ?: throw IllegalStateException("Lazy instance has previously been poisoned")
-            initializerSlot = null
             fn()
         }
 
@@ -116,9 +116,8 @@ public class Lazy<T : Any> private constructor(
 
                 is State.Uninit -> {
                     val fn =
-                        thisLazy.initializerSlot
+                        thisLazy.initializerSlot.take { null }
                             ?: throw IllegalStateException("Lazy instance has previously been poisoned")
-                    thisLazy.initializerSlot = null
                     thisLazy.inner.state.value = State.Poisoned()
                     LazyValueResult.Initializer(fn)
                 }

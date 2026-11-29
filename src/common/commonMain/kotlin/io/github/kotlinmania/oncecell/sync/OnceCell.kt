@@ -1,6 +1,7 @@
 package io.github.kotlinmania.oncecell.sync
 
 import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
+import io.github.kotlinmania.rustlang.core.clone.clone as rustClone
 import io.github.kotlinmania.rustlang.core.result.Result as RustResult
 import io.github.kotlinmania.rustlang.std.sync.oncelock.OnceLock as StdOnceLock
 
@@ -179,16 +180,17 @@ public open class OnceCell<T : Any> protected constructor(
 
     override fun toString(): String = buildString { fmtTo(this) }
 
-    public fun clone(): OnceCell<T> = copy()
+    public fun clone(): OnceCell<T> {
+        val current = get()
+        return if (current == null) {
+            new()
+        } else {
+            withValue(current.rustClone())
+        }
+    }
 
     public fun cloneFrom(source: OnceCell<T>) {
-        val src = source.get()
-        inner =
-            if (src == null) {
-                StdOnceLock.new()
-            } else {
-                StdOnceLock.from(src)
-            }
+        inner = source.inner.clone()
     }
 
     public fun deref(): T? = get()

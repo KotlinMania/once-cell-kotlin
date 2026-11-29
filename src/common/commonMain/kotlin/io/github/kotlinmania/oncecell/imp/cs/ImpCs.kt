@@ -8,6 +8,7 @@ import io.github.kotlinmania.rustlang.core.sync.atomic.new
 import io.github.kotlinmania.rustlang.core.sync.atomic.store
 import io.github.kotlinmania.rustlang.std.sync.nonpoison.mutex.Mutex
 import io.github.kotlinmania.oncecell.unsync.OnceCell as UnsyncOnceCell
+import io.github.kotlinmania.rustlang.core.result.Result as RustResult
 
 internal class OnceCell<T : Any> private constructor(
     initial: T?,
@@ -26,12 +27,22 @@ internal class OnceCell<T : Any> private constructor(
 
     public fun isInitialized(): Boolean = initialized.load(Ordering.Acquire)
 
-    public fun initialize(f: () -> Result<T>): Result<Unit> =
-        value.lock().use { guard ->
-            guard.value.getOrTryInit { f() }.map {
-                initialized.store(true, Ordering.Release)
+    public fun initialize(f: () -> Result<T>): Result<Unit> {
+        val outcome: RustResult<Unit, Throwable> =
+            value.lock().use { guard ->
+                guard.value.getOrTryInit { f() }.fold(
+                    onSuccess = {
+                        initialized.store(true, Ordering.Release)
+                        RustResult.Ok(Unit)
+                    },
+                    onFailure = { RustResult.Err(it) },
+                )
             }
+        return when (outcome) {
+            is RustResult.Ok -> Result.success(Unit)
+            is RustResult.Err -> Result.failure(outcome.value)
         }
+    }
 
     /**
      * Gets the reference to the underlying value without checking if the cell

@@ -4,6 +4,9 @@ package io.github.kotlinmania.oncecell.imp.std
 import io.github.kotlinmania.rustlang.core.cell.Cell
 import io.github.kotlinmania.rustlang.core.cell.UnsafeCell
 import io.github.kotlinmania.rustlang.core.fmt.DebugStruct
+import io.github.kotlinmania.rustlang.core.num.wrappingSub
+import io.github.kotlinmania.rustlang.core.ptr.MutPtr
+import io.github.kotlinmania.rustlang.core.ptr.nonnull.NonNull
 import io.github.kotlinmania.rustlang.core.sync.atomic.AtomicBool
 import io.github.kotlinmania.rustlang.core.sync.atomic.Ordering
 import io.github.kotlinmania.rustlang.core.sync.atomic.compareExchange
@@ -21,6 +24,8 @@ internal enum class Void
 internal const val INCOMPLETE: UInt = 0x0u
 internal const val RUNNING: UInt = 0x1u
 internal const val COMPLETE: UInt = 0x2u
+internal val INCOMPLETE_PTR: MutPtr = MutPtr(INCOMPLETE.toLong())
+internal val COMPLETE_PTR: MutPtr = checkNotNull(NonNull.new(MutPtr(COMPLETE.toLong()))).asPtr()
 internal const val STATE_MASK: UInt = 0x3u
 private const val QUEUED: UInt = 0x4u
 
@@ -37,7 +42,7 @@ internal fun withAddr(
     addr: Long,
 ): Long {
     val selfAddr = addr(ptr)
-    val offset = addr - selfAddr
+    val offset = addr.wrappingSub(selfAddr)
     return ptr + offset
 }
 

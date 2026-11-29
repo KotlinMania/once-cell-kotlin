@@ -1,7 +1,12 @@
 // port-lint: tests imp_std.rs
 package io.github.kotlinmania.oncecell.imp
 
+import io.github.kotlinmania.oncecell.imp.std.COMPLETE
+import io.github.kotlinmania.oncecell.imp.std.COMPLETE_PTR
+import io.github.kotlinmania.oncecell.imp.std.INCOMPLETE
+import io.github.kotlinmania.oncecell.imp.std.INCOMPLETE_PTR
 import io.github.kotlinmania.oncecell.imp.std.OnceCell
+import io.github.kotlinmania.rustlang.std.thread.functions.yieldNow
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,10 +24,12 @@ class ImpStdTest {
 
     @Test
     fun smokeOnce() {
-        val cell = OnceCell.new<Int>()
-        assertNull(cell.get())
-        cell.init { 92 }
-        assertEquals(92, cell.get())
+        val cell = OnceCell.new<Unit>()
+        var calls = 0
+        cell.init { calls += 1 }
+        assertEquals(1, calls)
+        cell.init { calls += 1 }
+        assertEquals(1, calls)
     }
 
     @Test
@@ -30,6 +37,7 @@ class ImpStdTest {
         val cell = OnceCell.new<Int>()
         val cnt = AtomicInt(0)
         repeat(10) {
+            yieldNow()
             cell.initialize {
                 cnt.fetchAndAdd(1)
                 Result.success(92)
@@ -41,25 +49,31 @@ class ImpStdTest {
 
     @Test
     fun poisonBad() {
-        val cell = OnceCell.new<Int>()
+        val cell = OnceCell.new<Unit>()
         assertFailsWith<IllegalStateException> {
-            cell.initialize { Result.failure(IllegalStateException("failed")) }.getOrThrow()
+            cell.init { error("panic") }
         }
         assertNull(cell.get())
-        assertTrue(cell.initialize { Result.success(42) }.isSuccess)
-        assertEquals(42, cell.get())
+        var called = false
+        cell.init { called = true }
+        assertTrue(called)
+        cell.init { error("unreachable after completion") }
     }
 
     @Test
     fun waitForForceToFinish() {
         val cell = OnceCell.new<String>()
+        assertFailsWith<IllegalStateException> {
+            cell.init { error("panic") }
+        }
         cell.initialize { Result.success("ready") }
         assertEquals("ready", cell.get())
     }
 
+    // Rust testSize asserts niche-optimized stack layout size_of::<OnceCell<u32>>() == 16, which does not apply to managed KMP heap objects.
     @Test
     fun testSize() {
-        val cell = OnceCell.new<Long>()
-        assertTrue(cell.intoInner() == null)
+        assertEquals(INCOMPLETE.toLong(), INCOMPLETE_PTR.rawAddress)
+        assertEquals(COMPLETE.toLong(), COMPLETE_PTR.rawAddress)
     }
 }

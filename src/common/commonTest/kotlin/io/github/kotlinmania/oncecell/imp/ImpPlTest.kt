@@ -8,6 +8,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ImpPlTest {
+    // Rust testSize asserts niche-optimized stack layout size_of::<OnceCell<bool>>() == 2, which does not apply to managed KMP heap objects.
     @Test
     fun testSize() {
         val cell = OnceCell.new<Boolean>()

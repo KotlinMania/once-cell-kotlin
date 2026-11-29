@@ -4,10 +4,17 @@
 package io.github.kotlinmania.oncecell.race
 
 import io.github.kotlinmania.rustlang.core.fmt.DebugTuple
+import io.github.kotlinmania.rustlang.core.marker.PhantomData
+import io.github.kotlinmania.rustlang.core.num.nonzero.tryFromNonZeroULong
+import io.github.kotlinmania.rustlang.core.ptr.MutPtr
+import io.github.kotlinmania.rustlang.core.ptr.nonnull.NonNull
 import io.github.kotlinmania.rustlang.core.sync.atomic.AtomicU64
 import io.github.kotlinmania.rustlang.core.sync.atomic.Ordering
 import io.github.kotlinmania.rustlang.core.sync.atomic.compareExchange
+import io.github.kotlinmania.rustlang.core.sync.atomic.load
+import io.github.kotlinmania.rustlang.core.sync.atomic.new
 import kotlin.concurrent.atomics.AtomicReference
+import io.github.kotlinmania.rustlang.core.clone.clone as rustClone
 import io.github.kotlinmania.rustlang.core.result.Result as RustResult
 
 /**
@@ -61,7 +68,7 @@ public class OnceNonZeroUsize private constructor(
      * [Unit] if it was full.
      */
     public fun set(value: ULong): SetResult<Unit> {
-        require(value > 0uL) { "OnceNonZeroUsize value must be non-zero" }
+        require(tryFromNonZeroULong(value).isOk()) { "OnceNonZeroUsize value must be non-zero" }
         return when (compareExchange(value)) {
             is RustResult.Ok -> SetResult.Ok
             is RustResult.Err -> SetResult.Err(Unit)
@@ -100,7 +107,7 @@ public class OnceNonZeroUsize private constructor(
         val produced = f()
         if (produced.isFailure) return produced
         val nz = produced.getOrThrow()
-        require(nz > 0uL) { "OnceNonZeroUsize value must be non-zero" }
+        require(tryFromNonZeroULong(nz).isOk()) { "OnceNonZeroUsize value must be non-zero" }
         var resultVal = nz
         val exchange = compareExchange(nz)
         if (exchange is RustResult.Err) {
@@ -112,7 +119,11 @@ public class OnceNonZeroUsize private constructor(
     private fun compareExchange(valParam: ULong): RustResult<ULong, ULong> =
         inner.compareExchange(0uL, valParam, Ordering.Release, Ordering.Acquire)
 
-    public fun asConstPtr(): ULong? = get()
+    public fun asConstPtr(): ULong? {
+        val v = inner.load(Ordering.Acquire)
+        val nonNull = NonNull.new(MutPtr(v.toLong())) ?: return null
+        return nonNull.pointer.rawAddress.toULong()
+    }
 
     internal fun fmtTo(out: StringBuilder) {
         val current = get()
@@ -146,7 +157,7 @@ public class OnceNonZeroUsize private constructor(
          * Creates a new initialized cell.
          */
         public fun withValue(value: ULong): OnceNonZeroUsize {
-            require(value > 0uL) { "OnceNonZeroUsize value must be non-zero" }
+            require(tryFromNonZeroULong(value).isOk()) { "OnceNonZeroUsize value must be non-zero" }
             return OnceNonZeroUsize(value)
         }
     }
@@ -241,8 +252,11 @@ public class OnceRef<T : Any> private constructor(
     initial: T?,
 ) {
     private val inner: AtomicReference<T?> = AtomicReference(initial)
+    private val ghost: PhantomData<T?> = PhantomData()
 
     public constructor() : this(null)
+
+    internal fun marker(): PhantomData<T?> = ghost
 
     /**
      * Gets a reference to the underlying value.
@@ -342,8 +356,11 @@ public class OnceBox<T : Any> private constructor(
     initial: T?,
 ) {
     private val inner: AtomicReference<T?> = AtomicReference(initial)
+    private val ghost: PhantomData<T?> = PhantomData()
 
     public constructor() : this(null)
+
+    internal fun marker(): PhantomData<T?> = ghost
 
     /**
      * Gets a reference to the underlying value.
@@ -406,7 +423,10 @@ public class OnceBox<T : Any> private constructor(
         return if (current != null) withValue(current) else new()
     }
 
-    public fun clone(): OnceBox<T> = copy()
+    public fun clone(): OnceBox<T> {
+        val current = get()
+        return if (current != null) withValue(current.rustClone()) else new()
+    }
 
     internal fun fmtTo(out: StringBuilder) {
         val current = get()

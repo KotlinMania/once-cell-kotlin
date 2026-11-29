@@ -65,6 +65,10 @@ class SyncOnceCellTest {
         assertTrue(s.set("hello").isOk)
         val c2 = s.clone()
         assertEquals("hello", c2.get())
+
+        val c3 = OnceCell.new<String>()
+        c3.cloneFrom(s)
+        assertEquals("hello", c3.get())
     }
 
     @Test
