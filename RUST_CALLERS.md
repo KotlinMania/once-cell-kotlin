@@ -16,15 +16,15 @@ For every Rust crate this repo owns (under `tmp/`), this file lists every **cros
 
 | package | module | inbound use sites | distinct caller crates | distinct caller repos | codex sites |
 |---|---|---:|---:|---:|---:|
-| `once_cell` | `once_cell` | 41 | 18 | 14 | 4 |
+| `once_cell` | `once_cell` | 44 | 20 | 16 | 4 |
 
 ## `once_cell`
 
-### Inbound symbols (4 distinct, 41 total `use` sites)
+### Inbound symbols (4 distinct, 44 total `use` sites)
 
 Sorted by codex demand, then total demand. The first symbols are the priority queue for porting `once_cell`.
 
-#### `once_cell::sync::Lazy` — 28 site(s) (4 codex, 24 other, 11 caller crates)
+#### `once_cell::sync::Lazy` — 30 site(s) (4 codex, 26 other, 13 caller crates)
 
 - ✅ `codex-kotlin/codex-core` `src/test_support.rs:23` — `use once_cell::sync::Lazy`
 - ✅ `codex-kotlin/codex-git-utils` `src/apply.rs:1` — `use once_cell::sync::Lazy`
@@ -38,12 +38,13 @@ Sorted by codex demand, then total demand. The first symbols are the priority qu
 - `insta-kotlin/insta` `src/runtime.rs:25` — `use once_cell::sync::Lazy`
 - `insta-kotlin/insta` `src/settings.rs:1` — `use once_cell::sync::Lazy`
 - `insta-kotlin/insta` `src/snapshot.rs:6` — `use once_cell::sync::Lazy`
-- _… and 16 more site(s)._
+- _… and 18 more site(s)._
 
-#### `once_cell::sync::OnceCell` — 10 site(s) (0 codex, 10 other, 8 caller crates)
+#### `once_cell::sync::OnceCell` — 11 site(s) (0 codex, 11 other, 9 caller crates)
 
 - `dotenvy-kotlin/dotenvy` `tests/integration/util/testenv.rs:1` — `use once_cell::sync::OnceCell`
 - `libwebrtc-kotlin/livekit-uniffi` `src/log_forward.rs:16` — `use once_cell::sync::OnceCell`
+- `pyo3-kotlin/pyo3` `src/platform/thread/thread_local.rs:7` — `use once_cell::sync::OnceCell`
 - `reqwest-kotlin/reqwest` `src/dns/hickory.rs:6` — `use once_cell::sync::OnceCell`
 - `runfiles-kotlin/cargo-bazel` `src/utils/starlark/label.rs:6` — `use once_cell::sync::OnceCell`
 - `serial-test-kotlin/serial_test` `src/code_lock.rs:2` — `use once_cell::sync::OnceCell`
