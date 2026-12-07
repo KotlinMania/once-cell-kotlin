@@ -7,11 +7,9 @@ import io.github.kotlinmania.oncecell.race.OnceRef
 import io.github.kotlinmania.oncecell.sync.Lazy
 import io.github.kotlinmania.oncecell.sync.OnceCell
 import io.github.kotlinmania.rustlang.std.sync.barrier.Barrier
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -20,56 +18,72 @@ import io.github.kotlinmania.oncecell.imp.cs.OnceCell as CsOnceCell
 import io.github.kotlinmania.oncecell.imp.pl.OnceCell as PlOnceCell
 import io.github.kotlinmania.oncecell.imp.std.OnceCell as StdImpOnceCell
 
+private fun spawnWorker(
+    failure: AtomicReference<Throwable?>,
+    block: () -> Unit,
+): Thread =
+    thread(start = false, block = block).apply {
+        setUncaughtExceptionHandler { _, throwable ->
+            failure.compareAndSet(null, throwable)
+        }
+        start()
+    }
+
 private fun runConcurrentWorkers(
     threadCount: Int,
     body: (Int) -> Unit,
-) = runBlocking(Dispatchers.IO) {
+) {
     val startBarrier = Barrier.new(threadCount)
-    repeat(threadCount) { idx ->
-        launch {
-            startBarrier.wait()
-            body(idx)
+    val failure = AtomicReference<Throwable?>(null)
+    val workers =
+        List(threadCount) { idx ->
+            spawnWorker(failure) {
+                startBarrier.wait()
+                body(idx)
+            }
         }
-    }
+    workers.forEach { it.join() }
+    failure.load()?.let { throw it }
 }
 
 class OnceCellMultithreadedJvmTest {
     @Test
-    fun syncOnceCellWaitAndGetDoesNotBlockAcrossThreads() =
-        runBlocking(Dispatchers.IO) {
-            val cell = OnceCell.new<String>()
-            val enterInit = Barrier.new(2)
-            val finishInit = Barrier.new(2)
-            val observedNullDuringInit = AtomicInt(0)
-            val waitedValue = AtomicReference<String?>(null)
+    fun syncOnceCellWaitAndGetDoesNotBlockAcrossThreads() {
+        val cell = OnceCell.new<String>()
+        val enterInit = Barrier.new(2)
+        val finishInit = Barrier.new(2)
+        val observedNullDuringInit = AtomicInt(0)
+        val waitedValue = AtomicReference<String?>(null)
+        val failure = AtomicReference<Throwable?>(null)
 
-            val initJob =
-                launch {
-                    cell.getOrInit {
-                        enterInit.wait()
-                        finishInit.wait()
-                        "hello-across-threads"
-                    }
+        val initJob =
+            spawnWorker(failure) {
+                cell.getOrInit {
+                    enterInit.wait()
+                    finishInit.wait()
+                    "hello-across-threads"
                 }
-
-            enterInit.wait()
-            if (cell.get() == null) {
-                observedNullDuringInit.store(1)
             }
 
-            val waiterJob =
-                launch {
-                    waitedValue.store(cell.wait())
-                }
-
-            finishInit.wait()
-            initJob.join()
-            waiterJob.join()
-
-            assertEquals(1, observedNullDuringInit.load())
-            assertEquals("hello-across-threads", waitedValue.load())
-            assertEquals("hello-across-threads", cell.get())
+        enterInit.wait()
+        if (cell.get() == null) {
+            observedNullDuringInit.store(1)
         }
+
+        val waiterJob =
+            spawnWorker(failure) {
+                waitedValue.store(cell.wait())
+            }
+
+        finishInit.wait()
+        initJob.join()
+        waiterJob.join()
+        failure.load()?.let { throw it }
+
+        assertEquals(1, observedNullDuringInit.load())
+        assertEquals("hello-across-threads", waitedValue.load())
+        assertEquals("hello-across-threads", cell.get())
+    }
 
     @Test
     fun syncOnceCellBarrierStampedeStress() {
