@@ -11,8 +11,6 @@ import io.github.kotlinmania.rustlang.core.ptr.nonnull.NonNull
 import io.github.kotlinmania.rustlang.core.sync.atomic.AtomicU64
 import io.github.kotlinmania.rustlang.core.sync.atomic.Ordering
 import io.github.kotlinmania.rustlang.core.sync.atomic.compareExchange
-import io.github.kotlinmania.rustlang.core.sync.atomic.load
-import io.github.kotlinmania.rustlang.core.sync.atomic.new
 import kotlin.concurrent.atomics.AtomicReference
 import io.github.kotlinmania.rustlang.core.clone.clone as rustClone
 import io.github.kotlinmania.rustlang.core.result.Result as RustResult
