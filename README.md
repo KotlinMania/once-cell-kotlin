@@ -39,7 +39,7 @@ Unlike a mutex or read-write lock, a `OnceCell` can be written to **at most once
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.kotlinmania:once-cell-kotlin:0.1.1")
+            implementation("io.github.kotlinmania:once-cell-kotlin:0.1.2")
         }
     }
 }
@@ -49,7 +49,7 @@ kotlin {
 
 ```toml
 [versions]
-once-cell = "0.1.1"
+once-cell = "0.1.2"
 
 [libraries]
 once-cell-kotlin = { module = "io.github.kotlinmania:once-cell-kotlin", version.ref = "once-cell" }
